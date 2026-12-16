@@ -89,6 +89,34 @@ export interface SearchParams {
   email?: string;
 }
 
+export interface ZipCode {
+  zip_code: string;
+  city: string;
+  post_office: string;
+  latitude: string;
+  longitude: string;
+}
+
+export const PRICE_TYPES = ['EXACT', 'OFFER', 'IN_TEXT', 'FREE'] as const;
+export type PriceType = (typeof PRICE_TYPES)[number];
+
+// Field names as the Bazos app sends them to ad-insert.php.
+export interface NewAd {
+  section: SectionCode;
+  category: string;
+  title: string;
+  description: string;
+  price: string;
+  price_type: PriceType;
+  zip_code: string;
+  latitude: string;
+  longitude: string;
+  name: string;
+  phone: string;
+  email: string;
+  password: string;
+}
+
 export interface BazosResponse<T> {
   data: T;
   status: number;

@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2024 Andrij David <andrijdavid@gmail.com>
 
-export { BazosClient } from './bazos-client.js';
+export { BazosClient, BazosApiError, MAX_IMAGES } from './bazos-client.js';
+export { SessionStore, defaultSessionPath } from './session.js';
+export { PRICE_TYPES } from './types.js';
+export type { NewAd, PriceType, ZipCode, Category } from './types.js';
 export { createServer, startServer } from './tools.js';
 export { generateUserAgent } from './user-agent.js';
 export { RateLimiter } from './rate-limiter.js';
