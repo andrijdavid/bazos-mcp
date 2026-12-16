@@ -130,6 +130,96 @@ describe('BazosClient write operations', () => {
     expect(statSync(harPath).mode & 0o777).toBe(0o600);
   });
 
+  describe('updateAd', () => {
+    const CURRENT = {
+      id: '42',
+      title: 'Starý nadpis',
+      description: 'Starý text',
+      price: '10',
+      price_type: 'EXACT',
+      name: 'Jano',
+      phone: '+421905123456',
+      email: 'jano@example.com',
+      password: '',
+      zip_code: '811 01',
+      latitude: '48.1',
+      longitude: '17.1',
+      category: { id: '424', title: 'Príslušenstvo', url: 'prislusenstvo' },
+      section: { id: 'AU', title: 'Auto', url: 'auto', image: '' },
+      images: ['https://www.bazos.sk/img/1/42/42.jpg'],
+    };
+
+    function mockBazos(): ReturnType<typeof vi.spyOn> {
+      return vi.spyOn(global, 'fetch').mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.includes('ad-detail-2.php')) return jsonResponse(CURRENT);
+        if (url.includes('/img/')) {
+          return new Response(new Uint8Array([1, 2, 3, 4]), { headers: { 'content-type': 'image/jpeg' } });
+        }
+        if (url.includes('ad-edit.php')) return jsonResponse({ ...CURRENT, description: 'Nový text' });
+        return new Response('unexpected', { status: 500 });
+      });
+    }
+
+    async function editForm(fetchSpy: ReturnType<typeof vi.spyOn>): Promise<{ url: string; form: FormData }> {
+      const call = fetchSpy.mock.calls.find(([input]) => String(input).includes('ad-edit.php'));
+      const [url, init] = call as [URL, RequestInit];
+      const headers = init.headers as Record<string, string>;
+      const form = await new Response(init.body as Uint8Array, { headers }).formData();
+      return { url: String(url), form };
+    }
+
+    beforeEach(() => session.setToken('sk', 'tok'));
+
+    it('keeps unchanged fields and sends the current photos back', async () => {
+      const fetchSpy = mockBazos();
+
+      await client.updateAd('sk', '42', { description: 'Nový text' });
+
+      const detailUrl = String(fetchSpy.mock.calls[0][0]);
+      expect(detailUrl).toContain('ad_id=42');
+      expect(detailUrl).toContain('edit=true');
+      const { url, form } = await editForm(fetchSpy);
+      expect(url).toBe('https://www.bazos.sk/api/v1/ad-edit.php?ad_id=42');
+      expect(form.get('ad_id')).toBe('42');
+      expect(form.get('description')).toBe('Nový text');
+      expect(form.get('title')).toBe('Starý nadpis');
+      expect(form.get('price')).toBe('10');
+      expect(form.get('section')).toBe('AU');
+      expect(form.get('category')).toBe('424');
+      expect(form.get('password')).toBe('');
+      const photo = form.get('image_1') as File;
+      expect(photo.size).toBe(4);
+      expect(form.get('image_2')).toBeNull();
+    });
+
+    it('replaces the photos with local files when image_paths are given', async () => {
+      const image = join(dir, 'new.png');
+      writeFileSync(image, Buffer.from([9, 9]));
+      const fetchSpy = mockBazos();
+
+      await client.updateAd('sk', '42', {}, [image]);
+
+      expect(fetchSpy.mock.calls.some(([input]) => String(input).includes('/img/'))).toBe(false);
+      const { form } = await editForm(fetchSpy);
+      const photo = form.get('image_1') as File;
+      expect(photo.type).toBe('image/png');
+      expect(photo.size).toBe(2);
+      expect(form.get('description')).toBe('Starý text');
+    });
+
+    it('does not touch the ad when a photo cannot be downloaded', async () => {
+      const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.includes('ad-detail-2.php')) return jsonResponse(CURRENT);
+        return new Response('gone', { status: 404 });
+      });
+
+      await expect(client.updateAd('sk', '42', { title: 'X' })).rejects.toThrow('Could not download existing photo');
+      expect(fetchSpy.mock.calls.some(([input]) => String(input).includes('ad-edit.php'))).toBe(false);
+    });
+  });
+
   it('rejects unsupported image types before sending', async () => {
     session.setToken('sk', 'tok');
     const fetchSpy = vi.spyOn(global, 'fetch');

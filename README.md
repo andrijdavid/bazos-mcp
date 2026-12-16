@@ -104,6 +104,16 @@ Publishes an ad immediately. Arguments: `domain`, `section`, `category`, `title`
 `name`, `phone`, `email`, `password` (for editing or deleting the ad on the website later) and
 optional `image_paths` (absolute paths to JPG, PNG or WebP files, at most 20).
 
+### update_ad
+
+Changes one of your ads. Pass `domain`, `ad_id` and only the fields to change (`title`,
+`description`, `price`, `price_type`, `section`, `category`, `zip_code` with `latitude` and
+`longitude`, `name`, `email`, `password`); the rest keeps its current value.
+
+Bazos replaces the whole ad on edit, photos included, and drops every photo that is not sent
+again. So unless you pass `image_paths` (which replaces all photos), the server downloads the
+current photos and uploads them back. Bazos stores them again, so their URLs get a new `?t=`.
+
 ### delete_ad
 
 Deletes one of your ads. Arguments: `domain`, `ad_id`

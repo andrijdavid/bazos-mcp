@@ -67,6 +67,9 @@ export interface AdDetail {
   favourite?: string;
   user_ads_count?: string;
   user_reviews_count?: string;
+  // Only in the owner's view (ad-detail-2.php?edit=true with a token).
+  email?: string;
+  password?: string;
 }
 
 export interface UserRating {
@@ -116,6 +119,9 @@ export interface NewAd {
   email: string;
   password: string;
 }
+
+// Fields update_ad may change; the phone stays the verified one.
+export type AdChanges = Partial<Omit<NewAd, 'phone'>>;
 
 export interface BazosResponse<T> {
   data: T;

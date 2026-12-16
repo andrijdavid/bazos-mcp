@@ -11,7 +11,7 @@ import { BazosClient, MAX_IMAGES } from './bazos-client.js';
 import { SECTIONS, SORT_TYPES, DEFAULTS } from './config.js';
 import type { Domain } from './config.js';
 import { PRICE_TYPES } from './types.js';
-import type { NewAd, PriceType } from './types.js';
+import type { AdChanges, NewAd, PriceType } from './types.js';
 import { validateOffset, validateLimit, isValidSection, isValidSort } from './utils.js';
 
 const SECTION_DESCRIPTION = Object.entries(SECTIONS)
@@ -36,6 +36,19 @@ const NEW_AD_TEXT_FIELDS = [
   'longitude',
   'name',
   'phone',
+  'email',
+  'password',
+] as const;
+
+const UPDATE_TEXT_FIELDS = [
+  'title',
+  'description',
+  'category',
+  'price',
+  'zip_code',
+  'latitude',
+  'longitude',
+  'name',
   'email',
   'password',
 ] as const;
@@ -298,6 +311,49 @@ export function createServer(client: BazosClient = new BazosClient()): Server {
           },
         },
         {
+          name: 'update_ad',
+          description:
+            'Change one of the user\'s own ads. Pass only the fields to change; everything else ' +
+            'keeps its current value. Photos are kept as they are unless image_paths is given, ' +
+            'which replaces all photos. The change is public immediately: show the user exactly ' +
+            'what will change and wait for their approval. Requires a verified phone.',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              domain: DOMAIN_PROPERTY,
+              ad_id: { type: 'string', description: 'The ad ID' },
+              title: { type: 'string', description: 'New title' },
+              description: { type: 'string', description: 'New ad text (the whole text, not a diff)' },
+              price: { type: 'string', description: 'New price as a whole number' },
+              price_type: {
+                type: 'string',
+                enum: [...PRICE_TYPES],
+                description:
+                  'EXACT = fixed price, OFFER = make an offer, IN_TEXT = price in the text, FREE = for free',
+              },
+              section: {
+                type: 'string',
+                description: `New section code. Available:\n${SECTION_DESCRIPTION}`,
+              },
+              category: { type: 'string', description: 'New category id from get_categories' },
+              zip_code: { type: 'string', description: 'New zip code from get_zip_code' },
+              latitude: { type: 'string', description: 'Latitude from get_zip_code, together with zip_code' },
+              longitude: { type: 'string', description: 'Longitude from get_zip_code, together with zip_code' },
+              name: { type: 'string', description: 'New seller name' },
+              email: { type: 'string', description: 'New seller email' },
+              password: { type: 'string', description: 'New ad password, only when the user asks for it' },
+              image_paths: {
+                type: 'array',
+                items: { type: 'string' },
+                description:
+                  `Replaces ALL photos with these local JPG, PNG or WebP files, at most ${MAX_IMAGES}. ` +
+                  'Leave out to keep the current photos.',
+              },
+            },
+            required: ['domain', 'ad_id'],
+          },
+        },
+        {
           name: 'delete_ad',
           description:
             'Delete one of the user\'s own ads by its id. Confirm with the user first. ' +
@@ -506,6 +562,50 @@ export function createServer(client: BazosClient = new BazosClient()): Server {
         const ad = { ...fields, section, price_type: priceType as PriceType } as NewAd;
         const result = await client.createAd(args.domain, ad, imagePaths);
         return textResult({ created: true, result });
+      }
+
+      if (name === 'update_ad') {
+        if (!isDomain(args?.domain)) return errorResult('Invalid domain. Use "cz", "sk", "at", or "pl".');
+        const adId = stringArg(args, 'ad_id');
+        if (!adId) return errorResult('Missing ad_id.');
+
+        const changes: AdChanges = {};
+        for (const key of UPDATE_TEXT_FIELDS) {
+          const value = stringArg(args, key);
+          if (value !== undefined) changes[key] = value;
+        }
+
+        const section = stringArg(args, 'section');
+        if (section !== undefined) {
+          if (!isValidSection(section)) return errorResult('Invalid section code.');
+          changes.section = section;
+        }
+
+        const priceType = stringArg(args, 'price_type')?.toUpperCase();
+        if (priceType !== undefined) {
+          if (!(PRICE_TYPES as readonly string[]).includes(priceType)) {
+            return errorResult(`Invalid price_type. Use one of: ${PRICE_TYPES.join(', ')}.`);
+          }
+          changes.price_type = priceType as PriceType;
+        }
+
+        const rawImages = args?.image_paths;
+        if (rawImages !== undefined && !Array.isArray(rawImages)) {
+          return errorResult('image_paths must be an array of file paths.');
+        }
+        const imagePaths = rawImages?.map(String);
+
+        if (Object.keys(changes).length === 0 && imagePaths === undefined) {
+          return errorResult('Nothing to change: pass at least one field or image_paths.');
+        }
+
+        const updated = await client.updateAd(args.domain, adId, changes, imagePaths);
+        return textResult({
+          updated: true,
+          changed_fields: Object.keys(changes),
+          photos: imagePaths === undefined ? 'kept' : 'replaced',
+          result: { ...updated, password: undefined },
+        });
       }
 
       if (name === 'delete_ad') {

@@ -26,7 +26,7 @@ describe('MCP Server Tools', () => {
   it('lists the ad writing tools', async () => {
     const names = (await client.listTools()).tools.map((t) => t.name);
     for (const tool of ['get_categories', 'get_zip_code', 'request_phone_verification',
-      'verify_phone', 'create_ad', 'delete_ad']) {
+      'verify_phone', 'create_ad', 'update_ad', 'delete_ad']) {
       expect(names).toContain(tool);
     }
   });
@@ -48,6 +48,15 @@ describe('MCP Server Tools', () => {
     });
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain('Invalid price_type');
+  });
+
+  it('update_ad refuses a call with nothing to change', async () => {
+    const result = await client.callTool({
+      name: 'update_ad',
+      arguments: { domain: 'sk', ad_id: '42' },
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain('Nothing to change');
   });
 
   it('get_categories rejects an unknown section', async () => {

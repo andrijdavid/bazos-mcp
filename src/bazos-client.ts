@@ -13,6 +13,7 @@ import { generateUserAgent } from './user-agent.js';
 import { buildSearchUrl, buildAdDetailUrl } from './utils.js';
 import type {
   Ad,
+  AdChanges,
   AdDetail,
   Category,
   NewAd,
@@ -36,6 +37,12 @@ interface RequestOptions {
   json?: unknown;
   form?: FormData;
   auth?: boolean;
+}
+
+interface ImageFile {
+  bytes: Uint8Array;
+  mime: string;
+  name: string;
 }
 
 interface SentResponse {
@@ -252,27 +259,102 @@ export class BazosClient {
     return { verified: true, ...data, token: undefined };
   }
 
-  // On success Bazos answers with the full detail of the new ad (same shape as ad-detail-2.php).
-  async createAd(domain: Domain, ad: NewAd, imagePaths: string[] = []): Promise<AdDetail> {
+  private async readLocalImages(imagePaths: string[]): Promise<ImageFile[]> {
     if (imagePaths.length > MAX_IMAGES) {
       throw new Error(`Too many images: ${imagePaths.length}, Bazos allows at most ${MAX_IMAGES}.`);
     }
-
-    const form = new FormData();
-    for (const [key, value] of Object.entries(ad)) {
-      form.append(key, String(value));
-    }
-
-    for (const [index, path] of imagePaths.entries()) {
+    // Validate every path before reading any, so a bad one fails before anything is sent.
+    const typed = imagePaths.map((path) => {
       const mime = IMAGE_MIME_TYPES[extname(path).toLowerCase()];
       if (!mime) {
         throw new Error(`Unsupported image type: ${basename(path)}. Use JPG, PNG or WebP.`);
       }
-      const bytes = await readFile(path);
-      form.append(`image_${index + 1}`, new Blob([bytes], { type: mime }), basename(path));
+      return { path, mime };
+    });
+    return Promise.all(
+      typed.map(async ({ path, mime }) => ({ bytes: await readFile(path), mime, name: basename(path) }))
+    );
+  }
+
+  private async downloadImages(urls: string[]): Promise<ImageFile[]> {
+    const images: ImageFile[] = [];
+    for (const [index, url] of urls.entries()) {
+      const response = await fetch(url, { headers: { 'user-agent': this.session.identity.userAgent } });
+      if (!response.ok) {
+        throw new Error(`Could not download existing photo ${url}: HTTP ${response.status}`);
+      }
+      const mime = response.headers.get('content-type')?.split(';')[0] ?? 'image/jpeg';
+      images.push({ bytes: new Uint8Array(await response.arrayBuffer()), mime, name: `image_${index + 1}.jpg` });
+    }
+    return images;
+  }
+
+  private buildAdForm(fields: Record<string, string>, images: ImageFile[]): FormData {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(fields)) {
+      form.append(key, value);
+    }
+    for (const [index, image] of images.entries()) {
+      form.append(`image_${index + 1}`, new Blob([image.bytes], { type: image.mime }), image.name);
+    }
+    return form;
+  }
+
+  // On success Bazos answers with the full detail of the new ad (same shape as ad-detail-2.php).
+  async createAd(domain: Domain, ad: NewAd, imagePaths: string[] = []): Promise<AdDetail> {
+    const images = await this.readLocalImages(imagePaths);
+    const form = this.buildAdForm({ ...ad }, images);
+    return this.request<AdDetail>(domain, 'ad-insert.php', { method: 'POST', form, auth: true });
+  }
+
+  // The owner's view of an ad: includes email and the ad password, needs the token.
+  async getOwnAdDetail(domain: Domain, adId: string): Promise<AdDetail> {
+    return this.request<AdDetail>(domain, 'ad-detail-2.php', {
+      query: { ad_id: adId, edit: 'true' },
+      auth: true,
+    });
+  }
+
+  // ad-edit.php replaces the whole ad, photos included: photos not sent are removed.
+  // So unchanged fields come from the current ad, and without imagePaths the current
+  // photos are downloaded and sent back.
+  async updateAd(
+    domain: Domain,
+    adId: string,
+    changes: AdChanges,
+    imagePaths?: string[]
+  ): Promise<AdDetail> {
+    const newImages = imagePaths ? await this.readLocalImages(imagePaths) : undefined;
+    const current = await this.getOwnAdDetail(domain, adId);
+
+    const fields: Record<string, string> = {
+      ad_id: current.id,
+      section: current.section.id,
+      category: current.category.id,
+      title: current.title,
+      description: current.description,
+      price: current.price,
+      price_type: current.price_type,
+      zip_code: current.zip_code,
+      latitude: current.latitude,
+      longitude: current.longitude,
+      name: current.name,
+      phone: current.phone,
+      email: current.email ?? '',
+      password: current.password ?? '',
+    };
+    for (const [key, value] of Object.entries(changes)) {
+      if (value !== undefined) fields[key] = String(value);
     }
 
-    return this.request<AdDetail>(domain, 'ad-insert.php', { method: 'POST', form, auth: true });
+    const images = newImages ?? (await this.downloadImages(current.images ?? []));
+    const form = this.buildAdForm(fields, images);
+    return this.request<AdDetail>(domain, 'ad-edit.php', {
+      method: 'POST',
+      query: { ad_id: adId },
+      form,
+      auth: true,
+    });
   }
 
   async deleteAd(domain: Domain, adId: string): Promise<unknown> {
