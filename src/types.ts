@@ -67,6 +67,9 @@ export interface AdDetail {
   favourite?: string;
   user_ads_count?: string;
   user_reviews_count?: string;
+  // Only in the owner's view (ad-detail-2.php?edit=true with a token).
+  email?: string;
+  password?: string;
 }
 
 export interface UserRating {
@@ -88,6 +91,37 @@ export interface SearchParams {
   phone?: string;
   email?: string;
 }
+
+export interface ZipCode {
+  zip_code: string;
+  city: string;
+  post_office: string;
+  latitude: string;
+  longitude: string;
+}
+
+export const PRICE_TYPES = ['EXACT', 'OFFER', 'IN_TEXT', 'FREE'] as const;
+export type PriceType = (typeof PRICE_TYPES)[number];
+
+// Field names as the Bazos app sends them to ad-insert.php.
+export interface NewAd {
+  section: SectionCode;
+  category: string;
+  title: string;
+  description: string;
+  price: string;
+  price_type: PriceType;
+  zip_code: string;
+  latitude: string;
+  longitude: string;
+  name: string;
+  phone: string;
+  email: string;
+  password: string;
+}
+
+// Fields update_ad may change; the phone stays the verified one.
+export type AdChanges = Partial<Omit<NewAd, 'phone'>>;
 
 export interface BazosResponse<T> {
   data: T;

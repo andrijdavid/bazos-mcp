@@ -15,6 +15,7 @@ MCP server for interacting with [Bazos.cz](https://www.bazos.cz), [Bazos.sk](htt
 - Search ads across all sections on Czech, Slovak, Austrian, and Polish Bazos.
 - Retrieve detailed ad information.
 - Fetch user ratings by phone/email ID.
+- Publish and delete your own ads, after a one-time SMS verification of your phone.
 
 ## Installation
 
@@ -72,6 +73,53 @@ Arguments:
 - `email`: Email ID
 - `offset`: Pagination offset
 - `limit`: Page size
+
+### get_categories
+
+List the categories of a section (the category id is needed by `create_ad`).
+
+Arguments: `domain`, `section`
+
+### get_zip_code
+
+Nearest zip code for a GPS position, with the `zip_code`, `latitude` and `longitude` that `create_ad` expects.
+
+Arguments: `domain`, `latitude`, `longitude`
+
+## Publishing ads
+
+Bazos only accepts new ads from a verified phone. The verification is done once per domain:
+
+1. `request_phone_verification` (`domain`, `phone_number` like `+421905123456`) - Bazos sends an SMS code.
+2. `verify_phone` (`domain`, `phone_number`, `code`) - stores the token.
+
+The token is bound to the device ID it was issued for, so the server keeps a stable device identity
+and the tokens in `~/.config/bazos-mcp/session.json` (mode 600). Set `BAZOS_MCP_CONFIG_DIR` to keep
+it elsewhere. If Bazos later answers 403, verify again.
+
+### create_ad
+
+Publishes an ad immediately. Arguments: `domain`, `section`, `category`, `title`, `description`,
+`price`, `price_type` (`EXACT`, `OFFER`, `IN_TEXT`, `FREE`), `zip_code`, `latitude`, `longitude`,
+`name`, `phone`, `email`, `password` (for editing or deleting the ad on the website later) and
+optional `image_paths` (absolute paths to JPG, PNG or WebP files, at most 20).
+
+### update_ad
+
+Changes one of your ads. Pass `domain`, `ad_id` and only the fields to change (`title`,
+`description`, `price`, `price_type`, `section`, `category`, `zip_code` with `latitude` and
+`longitude`, `name`, `email`, `password`); the rest keeps its current value.
+
+Bazos replaces the whole ad on edit, photos included, and drops every photo that is not sent
+again. So unless you pass `image_paths` (which replaces all photos), the server downloads the
+current photos and uploads them back. Bazos stores them again, so their URLs get a new `?t=`.
+
+### delete_ad
+
+Deletes one of your ads. Arguments: `domain`, `ad_id`
+
+The write endpoints are the ones the official Bazos Android app uses; they are undocumented and
+can change. Using them may get a phone number or IP blocked by Bazos.
 
 ## Sections
 
